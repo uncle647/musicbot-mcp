@@ -191,16 +191,29 @@ jobs:
         run: |
           TAG_NAME=${GITHUB_REF#refs/tags/}
           PREV_TAG=$(git describe --tags --abbrev=0 "$TAG_NAME"^ 2>/dev/null || true)
-          {
-            echo "## Changes"
-            if [ -n "$PREV_TAG" ]; then
+          if [ -z "$PREV_TAG" ]; then
+            # First tag: there is no "previous version", so dumping the whole
+            # history under a "Changes" heading would be nonsense. Write a real
+            # introduction instead.
+            {
+              echo "首次发布。"
+              echo ""
+              echo "下载对应平台的压缩包，解压后按包内 README 的「安装」章节操作；"
+              echo "也可以直接用容器镜像 \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/musicbot-mcp:${TAG_NAME}\`。"
+              echo ""
+              echo "预编译包需要系统里有 \`ffprobe\`（用于试听拦截的时长校验），Docker 镜像已内置。"
+            } > release-notes.md
+          else
+            {
+              echo "## Changes"
               echo ""
               echo "From $PREV_TAG to $TAG_NAME"
-              git log --pretty=format:"- %s (%an)" "$PREV_TAG".."$TAG_NAME"
-            else
-              git log --pretty=format:"- %s (%an)" "$TAG_NAME"
-            fi
-          } > release-notes.md
+              echo ""
+              # No author suffix — a single-maintainer repo does not need one.
+              git log --pretty=format:"- %s" "$PREV_TAG".."$TAG_NAME"
+              echo ""
+            } > release-notes.md
+          fi
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
