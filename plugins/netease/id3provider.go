@@ -14,10 +14,15 @@ import (
 
 type ID3Provider struct {
 	client *Client
+	// write163Key controls the "163 key(...)" Comment tag. It is the encrypted
+	// blob the official NetEase client uses to recognise a downloaded file;
+	// every other player just shows it as an unreadable comment, so it is off
+	// unless the operator opts back in with [plugins.netease] write_163key.
+	write163Key bool
 }
 
-func NewID3Provider(client *Client) *ID3Provider {
-	return &ID3Provider{client: client}
+func NewID3Provider(client *Client, write163Key bool) *ID3Provider {
+	return &ID3Provider{client: client, write163Key: write163Key}
 }
 
 func (p *ID3Provider) GetTagData(ctx context.Context, track *platform.Track, info *platform.DownloadInfo) (*id3.TagData, error) {
@@ -63,8 +68,7 @@ func (p *ID3Provider) GetTagData(ctx context.Context, track *platform.Track, inf
 		lyrics = strings.TrimSpace(lyricData.Lrc.Lyric)
 	}
 
-	markerData := CreateMarker(songDetail.Songs[0], songURL.Data[0])
-	key163 := Create163KeyStr(markerData)
+	comment := p.commentFor(songDetail.Songs[0], songURL.Data[0])
 
 	artists := make([]string, 0, len(track.Artists))
 	for _, artist := range track.Artists {
@@ -99,13 +103,22 @@ func (p *ID3Provider) GetTagData(ctx context.Context, track *platform.Track, inf
 		Title:       track.Title,
 		Artist:      strings.Join(artists, ", "),
 		Album:       albumName,
-		Comment:     key163,
+		Comment:     comment,
 		CoverURL:    track.CoverURL,
 		Lyrics:      lyrics,
 		Year:        year,
 		TrackNumber: trackNumber,
 		DiscNumber:  discNumber,
 	}, nil
+}
+
+// commentFor builds the NetEase "163 key(...)" comment, or "" when the operator
+// kept the old behaviour off (the default).
+func (p *ID3Provider) commentFor(song SongDetailData, url SongURLData) string {
+	if p == nil || !p.write163Key {
+		return ""
+	}
+	return Create163KeyStr(CreateMarker(song, url))
 }
 
 func parseNeteaseDiscNumber(disc string) int {

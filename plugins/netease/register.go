@@ -52,7 +52,7 @@ func buildContribution(cfg *config.Config, logger *logpkg.Logger) (*platformplug
 		}
 	}
 	platform := NewPlatform(client, disableRadar)
-	id3Provider := NewID3Provider(client)
+	id3Provider := NewID3Provider(client, cfg.GetPluginBool("netease", "write_163key"))
 
 	contrib := &platformplugins.Contribution{
 		Platform: platform,
