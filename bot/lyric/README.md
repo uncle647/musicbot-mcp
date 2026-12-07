@@ -30,4 +30,4 @@
 回归验证：
 
     go test ./bot/lyric ./bot/platform ./plugins/qqmusic
-    go test ./bot/telegram/handler -run 'Lyric|Lyrics'
+    go test ./bot/lyric -run 'Lyric|Lyrics'

@@ -1,10 +1,10 @@
 services:
-  musicbot-go:
+  musicbot-mcp:
     build:
       context: .
       dockerfile: Dockerfile
       target: full
-    container_name: musicbot-go
+    container_name: musicbot-mcp
     restart: unless-stopped
     working_dir: /app/workdir
     command: ["-c", "/app/workdir/config.ini"]

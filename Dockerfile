@@ -42,7 +42,7 @@ ARG BUILD_TIME=unknown
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath \
       -ldflags "-s -w -X main.versionName=${VERSION} -X main.commitSHA=${COMMIT_SHA} -X main.buildTime=${BUILD_TIME}" \
-      -o /out/MusicBot-Go .
+      -o /out/musicbot-mcp .
 
 # ffmpeg-builder：从源码编译最小化 ffmpeg，仅启用 bot 实际用到的编解码/复用/滤镜，
 # 把 ffmpeg 从整包 apk 的 ~118MB 砍到 ~4MB（二进制静态链接 libav*/libsw*，运行时
@@ -125,7 +125,7 @@ COPY --from=ffmpeg-builder /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg-builder /usr/local/bin/ffprobe /usr/local/bin/ffprobe
 COPY --from=ffmpeg-builder /usr/lib/libmp3lame.so.0 /usr/lib/libmp3lame.so.0
 WORKDIR /app
-COPY --from=builder /out/MusicBot-Go /app/MusicBot-Go
+COPY --from=builder /out/musicbot-mcp /app/musicbot-mcp
 # config_example.ini 与 afp.wasm 均已通过 go:embed 编译进二进制：
 #   - afp.wasm 由 bot 通过 wazero 在进程内执行（纯 Go，无 Node.js）
 #   - 配置文件缺失时，bot 会用内置模板自动生成
@@ -137,6 +137,6 @@ RUN mkdir -p /app/workdir
 # 需要 FairPlay wrapper，它作为独立服务运行（见 docker-compose.yml）——需要
 # --privileged + 安卓 userland 以及它自己的 Apple ID 登录，因此特意不打包进本镜像。
 # 在 config.ini 中用 `wrapper_host = wrapper` 让 bot 指向它。
-ENTRYPOINT ["/app/MusicBot-Go"]
+ENTRYPOINT ["/app/musicbot-mcp"]
 CMD ["-c", "/app/config.ini"]
 

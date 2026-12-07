@@ -54,5 +54,5 @@ ctx，`tr` 因此自动按用户语言渲染。**不要**自己调 `i18n.For` / 
 
 1. `gofmt -w` 改过的文件。
 2. `go build ./...` 必须通过。
-3. `go test ./bot/telegram/handler/ ./bot/i18n/` 必须通过。
+3. `go test ./bot/i18n/` 必须通过。
 4. 确认分片键集合在各语言间对齐。
