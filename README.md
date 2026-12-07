@@ -207,7 +207,7 @@ bot/core/                   # Telegram-free 装配：配置、日志、插件注
 bot/mcpserver/engine.go     # 输入 → 平台+曲目 的路由，音质阶梯
 bot/mcpserver/download.go   # 下载、完整性校验、封面/标签、缓存复用
 bot/mcpserver/lyrics.go     # 歌词 Payload 组装与格式转换
-bot/mcpserver/tools.go      # 8 个 MCP tool 的入参/出参与处理函数
+bot/mcpserver/tools.go      # 13 个 MCP tool 的入参/出参与处理函数
 bot/mcpserver/server.go     # MCP server 构建、stdio / streamable HTTP 传输
 bot/mcpserver/sidecar.go    # 下载缓存 sidecar 读写
 bot/platform/               # 平台抽象层（Platform / Manager / Quality / 类型）
