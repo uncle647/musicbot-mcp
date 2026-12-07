@@ -36,7 +36,7 @@
 | `get_track` | 把链接/短链/裸 ID 解析成完整曲目元数据，不下载 |
 | `get_artist` | 解析艺人页，返回名称、头像、主页链接与作品数 |
 | `get_download_info` | 返回直链、格式、码率、体积、需要的请求头——不落盘，适合自己流式取用 |
-| `download_music` | 解析 → 下载最优可用音质 → 校验完整性 → 可选写标签与封面，返回绝对路径 |
+| `download_music` | 解析 → 下载最优可用音质 → 校验完整性 → 写标签与封面（能取到歌词的平台一并内嵌歌词），返回绝对路径 |
 | `get_lyrics` | 取歌词并按 15 种格式渲染（`lrc`/`spl`/`ass`/`yrc`/`qrc`/`krc`/`lys`/`elrc`/`lqe`/`ttml`/`amjson`/`srt`/`txt`/`trans`/`roma`，外加 `raw`） |
 | `get_playlist` | 解析专辑/歌单链接，列出其中曲目（支持条数上限） |
 | `list_episodes` | 列出多 P 资源的可选分集（B 站 P1/P2…），拿到 `track_id` 后可直接下载指定分集 |
@@ -293,6 +293,8 @@ plugins/*/                  # 各平台适配器，plugins/all 决定编译进�
 - `bot/lyric`：`FileExtension("spl")` 之前会落进 `default` 分支返回 `lrc`，现在返回 `spl`。
 - `bot/platform`：新增 `ArtistDetailsProvider` 接口（原先声明在被删掉的 handler 层），让 `get_artist` 能拿到作品数。
 - 短链跟随、Apple Music 串行闸门、艺人/分集/账号状态这些原本只存在于 handler 的能力，已下沉到 `bot/mcpserver` 并以 tool 形式暴露。
+- `bot/id3`：新增 `LyricsTagProvider`，下载时用平台自己的 `GetLyrics` 把 LRC 写进 `LYRICS` 标签；网易云、QQ 音乐、酷狗、酷我、汽水、B 站、Apple Music、YouTube Music、Spotify 与 music-lib 系（咪咕/千千/5sing/JOOX）已接入，取词失败不影响下载。
+- `plugins/netease`：下载文件不再默认写「163 key」注释（那是只有官方客户端能读的加密块），需要旧行为时在 `[plugins.netease]` 设 `write_163key = true`；歌词内嵌不受影响。
 
 需要找回原 Bot 功能时，从上游 `liuran001/MusicBot-Go` 取回 `bot/telegram`、`bot/app`、`bot/admincmd` 三个目录即可。
 
