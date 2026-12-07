@@ -81,19 +81,81 @@
 
 有些平台（酷我、酷狗的部分曲目）只返回**没有时间轴的纯文本歌词**，这时 `spl`/`ass`/`srt`/`yrc` 这些依赖时间轴的格式会渲染为空并报错，错误信息会明确提示改用 `txt` / `raw` / `lrc`。
 
-## 部署
+## 安装
 
-### 运行环境
+三种方式，按省事程度排序。
 
-- Go 1.26.7+ 编译，产出单文件二进制
-- `ffprobe` **必选**（音频时长硬校验；缺失时下载仍可完成，但会跳过校验并在 `warnings` 中标注）
-- `ffmpeg` 可选（仅 `recognize_audio` 需要解码时）
+### 方式一：下载预编译包（推荐）
 
-### 编译
+到 [Releases](https://github.com/uncle647/musicbot-mcp/releases) 下载对应平台的压缩包，解压即用，**不需要安装 Go**：
+
+| 系统 | 架构 | 文件 |
+|:---|:---|:---|
+| Windows | x86-64 | `musicbot-mcp-windows-amd64.zip` |
+| Linux | x86-64 | `musicbot-mcp-linux-amd64.tar.gz` |
+| Linux | ARM64 | `musicbot-mcp-linux-arm64.tar.gz`（树莓派、ARM 服务器） |
+| macOS | Intel | `musicbot-mcp-darwin-amd64.tar.gz` |
+| macOS | Apple Silicon | `musicbot-mcp-darwin-arm64.tar.gz`（M 系列） |
+
+每个包里是三个文件：平台对应的可执行文件（`musicbot-mcp-<os>-<arch>`，Windows 带 `.exe`）、`README.md`、`config_example.ini`。
+
+Windows：
+
+```powershell
+Expand-Archive musicbot-mcp-windows-amd64.zip -DestinationPath musicbot-mcp
+cd musicbot-mcp
+.\musicbot-mcp-windows-amd64.exe -c config.ini   # 首次运行会生成 config.ini 并退出
+# 编辑 config.ini（填平台凭证、默认音质等）后再次启动
+```
+
+Linux / macOS：
 
 ```bash
-git clone <this repo>
-cd MusicBot-Go
+tar -xzf musicbot-mcp-linux-amd64.tar.gz
+chmod +x musicbot-mcp-linux-amd64
+./musicbot-mcp-linux-amd64 -c config.ini
+```
+
+> 预编译包**不含 ffmpeg/ffprobe**，需要自备（`ffprobe` 在 PATH 里即可）。没有它下载仍能完成，但会跳过完整性时长校验，并在结果 `warnings` 里标注。
+
+### 方式二：Docker
+
+镜像由 CI 发布在 GHCR，**已内置精简版 ffmpeg/ffprobe**，零外部依赖：
+
+```bash
+docker pull ghcr.io/uncle647/musicbot-mcp:latest
+
+docker run -i --rm \
+  -v "$PWD/musicbot-data:/app/workdir" \
+  ghcr.io/uncle647/musicbot-mcp:latest \
+  -c /app/workdir/config.ini
+```
+
+第一次跑会在挂载目录生成 `config.ini` 然后退出；填好后重新执行上面的 `docker run` 即为服务模式。
+
+支持 `linux/amd64` 和 `linux/arm64`。MCP 客户端里可以直接用 Docker 当命令：
+
+```json
+{
+  "mcpServers": {
+    "musicbot": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm",
+               "-v", "D:/musicbot-data:/app/workdir",
+               "ghcr.io/uncle647/musicbot-mcp:latest",
+               "-c", "/app/workdir/config.ini"]
+    }
+  }
+}
+```
+
+### 方式三：从源码编译
+
+需要 **Go 1.26.7+**（依赖 `go.mod` 的版本要求），`ffprobe` 同上。
+
+```bash
+git clone https://github.com/uncle647/musicbot-mcp.git
+cd musicbot-mcp
 go build -o musicbot-mcp .
 ```
 
