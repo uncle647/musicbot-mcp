@@ -6,6 +6,7 @@ import (
 
 	"github.com/liuran001/MusicBot-Go/bot/config"
 	"github.com/liuran001/MusicBot-Go/bot/httpproxy"
+	"github.com/liuran001/MusicBot-Go/bot/id3"
 	logpkg "github.com/liuran001/MusicBot-Go/bot/logger"
 	platformplugins "github.com/liuran001/MusicBot-Go/bot/platform/plugins"
 )
@@ -31,6 +32,12 @@ func factory(name string) platformplugins.Factory {
 		if err != nil {
 			return nil, err
 		}
-		return &platformplugins.Contribution{Platform: NewPlatform(name, cfg.GetPluginString(name, "cookie"), client, timeout)}, nil
+		plat := NewPlatform(name, cfg.GetPluginString(name, "cookie"), client, timeout)
+		contrib := &platformplugins.Contribution{Platform: plat}
+		// Jamendo's upstream API has no lyrics; the other music-lib ports do.
+		if plat.SupportsLyrics() {
+			contrib.ID3 = id3.NewLyricsTagProvider(plat)
+		}
+		return contrib, nil
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/liuran001/MusicBot-Go/bot/config"
+	"github.com/liuran001/MusicBot-Go/bot/id3"
 	logpkg "github.com/liuran001/MusicBot-Go/bot/logger"
 	platformplugins "github.com/liuran001/MusicBot-Go/bot/platform/plugins"
 )
@@ -42,8 +43,10 @@ func buildContribution(cfg *config.Config, logger *logpkg.Logger) (*platformplug
 	}
 	manager.StartAutoRefreshDaemon(context.Background())
 	client.AttachConcept(manager)
+	platform := NewPlatform(client)
 	contrib := &platformplugins.Contribution{
-		Platform: NewPlatform(client),
+		Platform: platform,
+		ID3:      id3.NewLyricsTagProvider(platform),
 	}
 	return contrib, nil
 }

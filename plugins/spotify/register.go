@@ -9,6 +9,7 @@ import (
 
 	"github.com/liuran001/MusicBot-Go/bot/config"
 	"github.com/liuran001/MusicBot-Go/bot/httpproxy"
+	"github.com/liuran001/MusicBot-Go/bot/id3"
 	logpkg "github.com/liuran001/MusicBot-Go/bot/logger"
 	platformplugins "github.com/liuran001/MusicBot-Go/bot/platform/plugins"
 	"github.com/liuran001/MusicBot-Go/plugins/applemusic"
@@ -85,5 +86,8 @@ func buildContribution(cfg *config.Config, logger *logpkg.Logger) (*platformplug
 	client.WithWebAuthProvider(nativeClient.WebAuth)
 	plat.WithNativeSource(newNativeSource(nativeClient))
 
-	return &platformplugins.Contribution{Platform: plat}, nil
+	return &platformplugins.Contribution{
+		Platform: plat,
+		ID3:      id3.NewLyricsTagProvider(plat),
+	}, nil
 }

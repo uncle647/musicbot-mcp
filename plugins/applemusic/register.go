@@ -8,6 +8,7 @@ import (
 
 	botpkg "github.com/liuran001/MusicBot-Go/bot"
 	"github.com/liuran001/MusicBot-Go/bot/config"
+	"github.com/liuran001/MusicBot-Go/bot/id3"
 	logpkg "github.com/liuran001/MusicBot-Go/bot/logger"
 	platformplugins "github.com/liuran001/MusicBot-Go/bot/platform/plugins"
 
@@ -74,7 +75,10 @@ func buildContribution(cfg *config.Config, logger *logpkg.Logger) (*platformplug
 
 func contributionForClient(client *Client) *platformplugins.Contribution {
 	applePlatform := NewPlatform(client)
-	contribution := &platformplugins.Contribution{Platform: applePlatform}
+	contribution := &platformplugins.Contribution{
+		Platform: applePlatform,
+		ID3:      id3.NewLyricsTagProvider(applePlatform),
+	}
 	if applePlatform.Capabilities().Atmos {
 		contribution.SettingDefinitions = []botpkg.PluginSettingDefinition{PreferAtmosDefinition()}
 	}

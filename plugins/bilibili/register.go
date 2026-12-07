@@ -8,6 +8,7 @@ import (
 
 	botpkg "github.com/liuran001/MusicBot-Go/bot"
 	"github.com/liuran001/MusicBot-Go/bot/config"
+	"github.com/liuran001/MusicBot-Go/bot/id3"
 	logpkg "github.com/liuran001/MusicBot-Go/bot/logger"
 	platformplugins "github.com/liuran001/MusicBot-Go/bot/platform/plugins"
 )
@@ -47,12 +48,13 @@ func buildContribution(cfg *config.Config, logger *logpkg.Logger) (*platformplug
 
 	contrib := &platformplugins.Contribution{
 		Platform: platform,
+		// Bilibili serves no embedded tags of its own, but its own lyric API is
+		// per-track, so the shared lyrics provider is enough here.
+		ID3: id3.NewLyricsTagProvider(platform),
 		SettingDefinitions: []botpkg.PluginSettingDefinition{
 			ParseModeDefinition(),
 			SearchFilterDefinition(),
 		},
-		// ID3 is skipped since Bilibili audio does not usually serve ID3 tags directly in the same way,
-		// or if we needed to, we'd add an id3provider.go later.
 	}
 
 	return contrib, nil

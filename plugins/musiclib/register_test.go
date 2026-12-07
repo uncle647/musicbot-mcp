@@ -49,6 +49,15 @@ api_proxy_port = 8888
 		if p.name != name {
 			t.Fatalf("factory %s created %s", name, p.name)
 		}
+		// Lyrics embedding follows the platform's own capability: jamendo has no
+		// lyric API, the other music-lib ports do.
+		if name == "jamendo" {
+			if contribution.ID3 != nil {
+				t.Fatal("jamendo advertises no lyrics but got an ID3 provider")
+			}
+		} else if contribution.ID3 == nil {
+			t.Fatalf("%s should register a lyrics tag provider", name)
+		}
 		switch name {
 		case "migu":
 			if p.cookie != "migu=value" || p.timeout != 7*time.Second || p.client.Timeout != 7*time.Second {

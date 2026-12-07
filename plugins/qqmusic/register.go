@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/liuran001/MusicBot-Go/bot/config"
+	"github.com/liuran001/MusicBot-Go/bot/id3"
 	logpkg "github.com/liuran001/MusicBot-Go/bot/logger"
 	platformplugins "github.com/liuran001/MusicBot-Go/bot/platform/plugins"
 )
@@ -38,5 +39,8 @@ func buildContribution(cfg *config.Config, logger *logpkg.Logger) (*platformplug
 		return nil, err
 	}
 	platform := NewPlatform(client)
-	return &platformplugins.Contribution{Platform: platform}, nil
+	return &platformplugins.Contribution{
+		Platform: platform,
+		ID3:      id3.NewLyricsTagProvider(platform),
+	}, nil
 }
