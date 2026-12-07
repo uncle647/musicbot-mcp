@@ -52,20 +52,17 @@ type DownloadResult struct {
 // Download resolves the input, walks the quality ladder until one tier yields a
 // complete file, and returns what landed on disk.
 func (e *Engine) Download(ctx context.Context, opts DownloadOptions) (*DownloadResult, error) {
+	outputDir, err := resolveOutputDir(opts.OutputDir)
+	if err != nil {
+		return nil, err
+	}
+
 	resolved, err := e.Resolve(ctx, opts.Input, opts.Platform)
 	if err != nil {
 		return nil, err
 	}
 	if !resolved.Platform.SupportsDownload() {
 		return nil, fmt.Errorf("platform %s cannot download tracks; use get_download_info instead", resolved.PlatformName)
-	}
-
-	outputDir := strings.TrimSpace(opts.OutputDir)
-	if outputDir == "" {
-		outputDir = e.settings().DownloadDir
-	}
-	if outputDir == "" {
-		outputDir = "./downloads"
 	}
 
 	var attempts []string
@@ -85,6 +82,21 @@ func (e *Engine) Download(ctx context.Context, opts DownloadOptions) (*DownloadR
 		}
 	}
 	return nil, fmt.Errorf("download failed for every quality tier (%s): %v", strings.Join(attempts, " | "), lastErr)
+}
+
+// resolveOutputDir enforces the download_music contract: the caller names the
+// destination on every call. There is deliberately no server-side fallback — a
+// missing directory used to land files under the process working directory,
+// which for an MCP host is a place the user never chose.
+func resolveOutputDir(raw string) (string, error) {
+	dir := strings.TrimSpace(raw)
+	if dir == "" {
+		return "", errors.New("output_dir is required: pass the absolute directory to write into")
+	}
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("output_dir must be an absolute path, got %q", dir)
+	}
+	return dir, nil
 }
 
 func (e *Engine) downloadAtQuality(ctx context.Context, resolved *Resolved, quality platform.Quality, outputDir string, opts DownloadOptions) (*DownloadResult, error) {

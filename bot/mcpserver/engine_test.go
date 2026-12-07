@@ -120,7 +120,6 @@ func newTestEngine(t *testing.T, platforms ...platform.Platform) *Engine {
 			FallbackPlatform:   "stub",
 			DefaultQuality:     platform.QualityHigh,
 			DefaultLyricFormat: "lrc",
-			DownloadDir:        t.TempDir(),
 			CacheDir:           t.TempDir(),
 		}),
 		gates: make(map[string]chan struct{}),
@@ -334,7 +333,7 @@ func TestDownloadStopsWhenPlatformUnavailable(t *testing.T) {
 	stub := &stubPlatform{name: "stub", tracks: []platform.Track{sampleTrack("1", "Song")}, info: nil}
 	engine := newTestEngine(t, stub)
 
-	_, err := engine.Download(context.Background(), DownloadOptions{Input: "1", Platform: "stub"})
+	_, err := engine.Download(context.Background(), DownloadOptions{Input: "1", Platform: "stub", OutputDir: t.TempDir()})
 	if err == nil {
 		t.Fatal("expected download to fail when the platform serves no URL")
 	}
@@ -343,14 +342,44 @@ func TestDownloadStopsWhenPlatformUnavailable(t *testing.T) {
 	}
 }
 
+func TestDownloadRequiresAbsoluteOutputDir(t *testing.T) {
+	stub := &stubPlatform{name: "stub", tracks: []platform.Track{sampleTrack("1", "Song")}}
+	engine := newTestEngine(t, stub)
+
+	cases := []struct {
+		name    string
+		dir     string
+		wantErr string
+	}{
+		{"missing", "", "output_dir is required"},
+		{"relative", "relative/dir", "must be an absolute path"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := engine.Download(context.Background(), DownloadOptions{
+				Input:     "1",
+				Platform:  "stub",
+				OutputDir: tc.dir,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+			if len(stub.downloadQty) != 0 {
+				t.Fatalf("download must not start without a valid output_dir, tried %v", stub.downloadQty)
+			}
+		})
+	}
+}
+
 func TestDownloadWalksQualityLadder(t *testing.T) {
 	stub := &stubPlatform{name: "stub", tracks: []platform.Track{sampleTrack("1", "Song")}, info: nil}
 	engine := newTestEngine(t, stub)
 
 	_, _ = engine.Download(context.Background(), DownloadOptions{
-		Input:    "1",
-		Platform: "stub",
-		Quality:  platform.QualityLossless,
+		Input:     "1",
+		Platform:  "stub",
+		Quality:   platform.QualityLossless,
+		OutputDir: t.TempDir(),
 	})
 
 	want := []platform.Quality{platform.QualityLossless, platform.QualityHigh, platform.QualityStandard}

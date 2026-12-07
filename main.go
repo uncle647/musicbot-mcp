@@ -144,7 +144,6 @@ func main() {
 		"platforms", appRuntime.PlatformManager.List(),
 		"default_platform", initial.DefaultPlatform,
 		"default_quality", initial.DefaultQuality.String(),
-		"download_dir", initial.DownloadDir,
 		"config_hot_reload", true,
 	)
 

@@ -36,7 +36,7 @@
 | `get_track` | 把链接/短链/裸 ID 解析成完整曲目元数据，不下载 |
 | `get_artist` | 解析艺人页，返回名称、头像、主页链接与作品数 |
 | `get_download_info` | 返回直链、格式、码率、体积、需要的请求头——不落盘，适合自己流式取用 |
-| `download_music` | 解析 → 下载最优可用音质 → 校验完整性 → 写标签与封面（能取到歌词的平台一并内嵌歌词），返回绝对路径 |
+| `download_music` | 解析 → 下载最优可用音质 → 校验完整性 → 写标签与封面（能取到歌词的平台一并内嵌歌词），返回绝对路径；输出目录由**必填**的 `output_dir` 指定 |
 | `get_lyrics` | 取歌词并按 15 种格式渲染（`lrc`/`spl`/`ass`/`yrc`/`qrc`/`krc`/`lys`/`elrc`/`lqe`/`ttml`/`amjson`/`srt`/`txt`/`trans`/`roma`，外加 `raw`） |
 | `get_playlist` | 解析专辑/歌单链接，列出其中曲目（支持条数上限） |
 | `list_episodes` | 列出多 P 资源的可选分集（B 站 P1/P2…），拿到 `track_id` 后可直接下载指定分集 |
@@ -163,7 +163,7 @@ go build -o musicbot-mcp .
 
 ```bash
 ./musicbot-mcp -c config.ini      # 首次运行会生成默认配置并退出
-# 编辑 config.ini：填平台凭证（可选）、DefaultPlatform、DefaultQuality、DownloadDir
+# 编辑 config.ini：填平台凭证（可选）、DefaultPlatform、DefaultQuality
 ```
 
 MCP 模式不再需要 `BOT_TOKEN`；旧 Bot 配置可以直接复用，Telegram 相关键会被忽略。
@@ -206,7 +206,7 @@ Claude Desktop / Cursor / 任何读取 `mcpServers` 的客户端：
 
 ## 运行时改默认值（不用重启）
 
-默认平台、音质、歌词格式、翻译/罗马音开关、下载与缓存目录这几项**不需要重启**，有两条路：
+默认平台、音质、歌词格式、翻译/罗马音开关、缓存目录这几项**不需要重启**，有两条路：
 
 **方式一：调用 `update_settings`**
 
@@ -227,7 +227,7 @@ Claude Desktop / Cursor / 任何读取 `mcpServers` 的客户端：
 
 | 热重载（改完立即生效） | 需重启 |
 |---|---|
-| `default_platform`、`fallback_platform`、`default_quality`、`default_lyric_format`、`include_translation`、`include_roma`、`download_dir`、`cache_dir` | 日志级别/格式、`DownloadProxy`、`EnableRecognize`、`[plugins.*]` 凭证、分片下载与重试参数 |
+| `default_platform`、`fallback_platform`、`default_quality`、`default_lyric_format`、`include_translation`、`include_roma`、`cache_dir` | 日志级别/格式、`DownloadProxy`、`EnableRecognize`、`[plugins.*]` 凭证、分片下载与重试参数 |
 
 右列这些在启动时就构建成了长生命周期对象（logger、HTTP 客户端、平台客户端），中途换值只会让半个进程用新值、半个用旧值，所以刻意不支持热改。
 
@@ -235,7 +235,7 @@ Claude Desktop / Cursor / 任何读取 `mcpServers` 的客户端：
 
 ## 文件布局
 ```
-<DownloadDir>/<platform>/<quality>/<Artist> - <Title>.<ext>   # 下载产物
+<output_dir>/<platform>/<quality>/<Artist> - <Title>.<ext>   # 下载产物（output_dir 每次必填）
 <CacheDir>/.meta/<platform>/<sha1>.json                       # 缓存 sidecar
 <CacheDir>/...                                                # 临时文件
 ```
@@ -251,7 +251,6 @@ sidecar 记录「这个文件是哪个 track、哪档音质下的」。有了它
 | `DefaultLyricFormat` | 默认歌词格式，如 `lrc` |
 | `DefaultLyricIncludeTranslation` | `auto`（默认）/ `on` / `off`，服务端级翻译行开关 |
 | `DefaultLyricIncludeRoma` | `auto`（默认）/ `on` / `off`，服务端级罗马音开关 |
-| `DownloadDir` | 下载根目录（默认 `./downloads`） |
 | `CacheDir` | 临时目录与 sidecar 存放地（默认 `./cache`） |
 | `DownloadProxy` | 下载/封面走的 HTTP 代理 |
 | `DownloadTimeout` / `DownloadMaxRetries` | 下载超时与重试 |

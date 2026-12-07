@@ -545,9 +545,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("BotAPI", "https://api.telegram.org")
 	v.SetDefault("BotDebug", false)
 	v.SetDefault("CacheDir", "./cache")
-	// DownloadDir is where download_music writes audio when the tool call does
-	// not pass output_dir. Layout: <DownloadDir>/<platform>/<quality>/.
-	v.SetDefault("DownloadDir", "./downloads")
 	v.SetDefault("DownloadTimeout", 60)
 	v.SetDefault("CheckMD5", true)
 	v.SetDefault("Database", "cache.db")

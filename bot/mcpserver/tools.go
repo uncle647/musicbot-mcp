@@ -261,7 +261,7 @@ type DownloadMusicInput struct {
 	Input     string `json:"input" jsonschema:"track URL, share link or platform track ID; required"`
 	Platform  string `json:"platform,omitempty" jsonschema:"platform name or alias to restrict matching"`
 	Quality   string `json:"quality,omitempty" jsonschema:"standard | high | lossless | hires | atmos; empty uses the server default and falls back automatically"`
-	OutputDir string `json:"output_dir,omitempty" jsonschema:"absolute directory to write into; empty uses the server's configured DownloadDir"`
+	OutputDir string `json:"output_dir" jsonschema:"required; absolute directory to write into, no server-side default"`
 	Overwrite bool   `json:"overwrite,omitempty" jsonschema:"re-download even when a file of the same name already exists"`
 	EmbedTags *bool  `json:"embed_tags,omitempty" jsonschema:"write ID3/Vorbis tags and cover art (default true)"`
 }
@@ -773,7 +773,6 @@ type SettingsView struct {
 	DefaultLyricFormat string   `json:"default_lyric_format"`
 	IncludeTranslation string   `json:"include_translation"`
 	IncludeRoma        string   `json:"include_roma"`
-	DownloadDir        string   `json:"download_dir"`
 	CacheDir           string   `json:"cache_dir"`
 	Reloads            int      `json:"config_reloads"`
 	LastReloadError    string   `json:"last_reload_error,omitempty"`
@@ -797,7 +796,7 @@ func settingsView(e *Engine) SettingsView {
 	snapshot := core.RuntimeSettings{}
 	view := SettingsView{
 		ConfigPath:      e.core.ConfigPath,
-		HotReloadable:   []string{"default_platform", "fallback_platform", "default_quality", "default_lyric_format", "include_translation", "include_roma", "download_dir", "cache_dir"},
+		HotReloadable:   []string{"default_platform", "fallback_platform", "default_quality", "default_lyric_format", "include_translation", "include_roma", "cache_dir"},
 		RestartRequired: []string{"log level/format", "download proxy", "enable_recognize", "[plugins.*] credentials", "multipart/retry tuning"},
 	}
 	if store != nil {
@@ -811,7 +810,6 @@ func settingsView(e *Engine) SettingsView {
 	view.DefaultLyricFormat = snapshot.DefaultLyricFormat
 	view.IncludeTranslation = triStateLabel(snapshot.IncludeTranslation)
 	view.IncludeRoma = triStateLabel(snapshot.IncludeRoma)
-	view.DownloadDir = snapshot.DownloadDir
 	view.CacheDir = snapshot.CacheDir
 	return view
 }
@@ -828,7 +826,6 @@ type UpdateSettingsInput struct {
 	DefaultLyricFormat *string `json:"default_lyric_format,omitempty" jsonschema:"lrc | spl | ass | …"`
 	IncludeTranslation *string `json:"include_translation,omitempty" jsonschema:"auto | on | off — server-level default for the translated lyric side-track"`
 	IncludeRoma        *string `json:"include_roma,omitempty" jsonschema:"auto | on | off — server-level default for the romanized lyric side-track"`
-	DownloadDir        *string `json:"download_dir,omitempty" jsonschema:"directory download_music writes into by default"`
 	CacheDir           *string `json:"cache_dir,omitempty" jsonschema:"cache/sidecar directory"`
 	Persist            *bool   `json:"persist,omitempty" jsonschema:"write the values back to config.ini so they survive a restart (default true)"`
 }
@@ -903,9 +900,6 @@ func (e *Engine) handleUpdateSettings(ctx context.Context, _ *mcp.CallToolReques
 		if in.IncludeRoma != nil {
 			settings.IncludeRoma = roma
 		}
-		if in.DownloadDir != nil {
-			settings.DownloadDir = strings.TrimSpace(*in.DownloadDir)
-		}
 		if in.CacheDir != nil {
 			settings.CacheDir = strings.TrimSpace(*in.CacheDir)
 		}
@@ -944,7 +938,6 @@ func (e *Engine) handleUpdateSettings(ctx context.Context, _ *mcp.CallToolReques
 			"DefaultLyricFormat":             next.DefaultLyricFormat,
 			"DefaultLyricIncludeTranslation": triStateLabel(next.IncludeTranslation),
 			"DefaultLyricIncludeRoma":        triStateLabel(next.IncludeRoma),
-			"DownloadDir":                    next.DownloadDir,
 			"CacheDir":                       next.CacheDir,
 		}
 		if err := e.core.Config.PersistTopLevelKeys(pairs); err != nil {
@@ -1000,9 +993,6 @@ func describeSettingsDelta(before, after core.RuntimeSettings) []string {
 	if (before.IncludeRoma == nil) != (after.IncludeRoma == nil) ||
 		(before.IncludeRoma != nil && *before.IncludeRoma != *after.IncludeRoma) {
 		changed = append(changed, "include_roma")
-	}
-	if before.DownloadDir != after.DownloadDir {
-		changed = append(changed, "download_dir")
 	}
 	if before.CacheDir != after.CacheDir {
 		changed = append(changed, "cache_dir")

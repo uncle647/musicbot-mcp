@@ -25,7 +25,6 @@ DefaultLyricFormat = lrc
 DefaultLyricIncludeTranslation = auto
 DefaultLyricIncludeRoma = auto
 CacheDir = ./cache
-DownloadDir = ./downloads
 `
 
 func newStoreForTest(t *testing.T, path string) *SettingsStore {
@@ -68,7 +67,6 @@ DefaultLyricFormat = spl
 DefaultLyricIncludeTranslation = on
 DefaultLyricIncludeRoma = off
 CacheDir = ./cache
-DownloadDir = ./downloads
 `
 	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
 		t.Fatalf("rewrite config: %v", err)

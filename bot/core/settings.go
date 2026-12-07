@@ -24,7 +24,6 @@ type RuntimeSettings struct {
 	DefaultLyricFormat string
 	IncludeTranslation *bool
 	IncludeRoma        *bool
-	DownloadDir        string
 	CacheDir           string
 }
 
@@ -177,7 +176,6 @@ func runtimeSettingsFrom(conf *config.Config) RuntimeSettings {
 		FallbackPlatform:   firstNonEmpty(conf.GetString("SearchFallbackPlatform"), "netease"),
 		DefaultQuality:     quality,
 		DefaultLyricFormat: firstNonEmpty(conf.GetString("DefaultLyricFormat"), "lrc"),
-		DownloadDir:        firstNonEmpty(conf.GetString("DownloadDir"), "./downloads"),
 		CacheDir:           firstNonEmpty(conf.GetString("CacheDir"), "./cache"),
 	}
 	if v, err := parseTriState(conf.GetString("DefaultLyricIncludeTranslation")); err == nil {
@@ -210,9 +208,6 @@ func describeSettingsChange(before, after RuntimeSettings) []string {
 	}
 	if !sameTriState(before.IncludeRoma, after.IncludeRoma) {
 		changed = append(changed, "include_roma")
-	}
-	if before.DownloadDir != after.DownloadDir {
-		changed = append(changed, "download_dir")
 	}
 	if before.CacheDir != after.CacheDir {
 		changed = append(changed, "cache_dir")

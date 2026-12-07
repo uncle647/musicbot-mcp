@@ -205,3 +205,70 @@ func firstText(t *testing.T, result *mcp.CallToolResult) string {
 	t.Fatalf("no text content in result: %+v", result.Content)
 	return ""
 }
+
+// download_music has no server-side output directory any more: the schema must
+// mark output_dir required so a caller cannot silently write under the MCP
+// host's working directory.
+func TestDownloadMusicSchemaRequiresOutputDir(t *testing.T) {
+	engine := newTestEngine(t, &stubPlatform{name: "stub"})
+	session := connectTestClient(t, engine)
+
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	for _, tool := range result.Tools {
+		if tool.Name != "download_music" {
+			continue
+		}
+		schema, ok := tool.InputSchema.(map[string]any)
+		if !ok {
+			t.Fatalf("input schema type = %T", tool.InputSchema)
+		}
+		props, _ := schema["properties"].(map[string]any)
+		if _, ok := props["output_dir"]; !ok {
+			t.Fatal("output_dir missing from download_music schema")
+		}
+		required, _ := schema["required"].([]any)
+		for _, name := range required {
+			if name == "output_dir" {
+				return
+			}
+		}
+		t.Fatalf("output_dir not required: %v", schema["required"])
+	}
+	t.Fatal("download_music not registered")
+}
+
+func TestDownloadMusicWithoutOutputDirFails(t *testing.T) {
+	engine := newTestEngine(t, &stubPlatform{name: "stub", tracks: []platform.Track{sampleTrack("1", "Song")}})
+	session := connectTestClient(t, engine)
+
+	call, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "download_music",
+		Arguments: map[string]any{"input": "1", "platform": "stub"},
+	})
+	if err == nil && (call == nil || !call.IsError) {
+		t.Fatal("expected download_music to fail without output_dir")
+	}
+}
+
+func TestGetSettingsNoLongerExposesDownloadDir(t *testing.T) {
+	engine := newTestEngine(t, &stubPlatform{name: "stub"})
+	session := connectTestClient(t, engine)
+
+	call, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "get_settings",
+		Arguments: map[string]any{},
+	})
+	if err != nil {
+		t.Fatalf("call tool: %v", err)
+	}
+	if call.IsError {
+		t.Fatalf("tool returned an error: %v", call.Content)
+	}
+	text := firstText(t, call)
+	if strings.Contains(text, "download_dir") {
+		t.Fatalf("get_settings still exposes download_dir: %s", text)
+	}
+}

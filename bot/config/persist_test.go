@@ -78,7 +78,7 @@ func TestPersistTopLevelKeysAppendsMissingKeys(t *testing.T) {
 	}
 	if err := conf.PersistTopLevelKeys(map[string]string{
 		"DefaultLyricIncludeTranslation": "on",
-		"DownloadDir":                    "./out",
+		"DownloadProxy":                  "http://127.0.0.1:7890",
 	}); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
@@ -87,14 +87,14 @@ func TestPersistTopLevelKeysAppendsMissingKeys(t *testing.T) {
 	if !strings.Contains(content, "DefaultLyricIncludeTranslation = on") {
 		t.Errorf("missing key not appended:\n%s", content)
 	}
-	if !strings.Contains(content, "DownloadDir = ./out") {
+	if !strings.Contains(content, "DownloadProxy = http://127.0.0.1:7890") {
 		t.Errorf("missing key not appended:\n%s", content)
 	}
 
 	// Appended keys must land in the root region, before any [section] header,
 	// or they would silently belong to that section.
 	firstSection := strings.Index(content, "[plugins.")
-	for _, key := range []string{"DefaultLyricIncludeTranslation = on", "DownloadDir = ./out"} {
+	for _, key := range []string{"DefaultLyricIncludeTranslation = on", "DownloadProxy = http://127.0.0.1:7890"} {
 		if idx := strings.Index(content, key); idx < 0 || idx > firstSection {
 			t.Errorf("%q landed after the first section header:\n%s", key, content)
 		}
@@ -105,8 +105,8 @@ func TestPersistTopLevelKeysAppendsMissingKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if got := reloaded.GetString("DownloadDir"); got != "./out" {
-		t.Errorf("DownloadDir = %q, want ./out", got)
+	if got := reloaded.GetString("DownloadProxy"); got != "http://127.0.0.1:7890" {
+		t.Errorf("DownloadProxy = %q, want http://127.0.0.1:7890", got)
 	}
 	if got := reloaded.GetString("DefaultLyricIncludeTranslation"); got != "on" {
 		t.Errorf("DefaultLyricIncludeTranslation = %q, want on", got)
