@@ -96,13 +96,20 @@ func NewServer(engine *Engine, version string) *mcp.Server {
 	}, engine.handleListEpisodes)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "get_settings",
-		Description: "Read the server's live runtime settings (default platform, quality, lyric format, translation/roma defaults, download and cache directories), how many times config.ini has been reloaded, and which knobs still require a restart.",
+		Name: "get_settings",
+		Description: "Read every persistent setting this server exposes, with its live value. Settable, hot-reloadable keys: " +
+			settingsCatalog() +
+			" Also returns config_path, config_reloads, last_reload_error, and the hot_reloadable / restart_required lists. " +
+			"config.ini is re-read whenever it changes on disk, so an edit made outside this server shows up here without a restart.",
 	}, engine.handleGetSettings)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "update_settings",
-		Description: "Change runtime settings and apply them to the very next call — no restart. By default the new values are also written back to config.ini so they survive a restart; pass persist=false for a temporary change. Only the listed knobs are hot-reloadable; credentials, log level and download tuning still need a restart.",
+		Name: "update_settings",
+		Description: "Change persistent settings. Values apply to the very next call with no restart, and are written back to config.ini unless persist=false. Settable: " +
+			settingsCatalog() +
+			" persist (bool, default true) — false keeps the change in memory only until a restart or the next external config.ini reload. " +
+			"Fields you omit keep their current value; the response lists the changed keys and whether they were persisted. " +
+			"Anything not listed here (log level and format, download proxy, enable_recognize, [plugins.*] credentials, multipart/retry tuning) needs a restart and must be edited in config.ini directly.",
 	}, engine.handleUpdateSettings)
 
 	mcp.AddTool(server, &mcp.Tool{

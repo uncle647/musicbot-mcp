@@ -791,6 +791,32 @@ func triStateLabel(v *bool) string {
 	}
 }
 
+// settingsCatalog documents every persistent setting the settings tools expose.
+//
+// get_settings and update_settings build their MCP descriptions from it, so the
+// documented list stays in step with RuntimeSettings instead of drifting: a new
+// hot-reloadable field shows up in both descriptions the moment it is added
+// here, and a lyric format added to the lyric package shows up with it.
+func settingsCatalog() string {
+	qualities := make([]string, 0, 5)
+	for _, q := range []platform.Quality{
+		platform.QualityStandard,
+		platform.QualityHigh,
+		platform.QualityLossless,
+		platform.QualityHiRes,
+		platform.QualityAtmos,
+	} {
+		qualities = append(qualities, q.String())
+	}
+	return "default_platform (config DefaultPlatform; platform name or alias, default netease) — the platform used whenever a call omits one; " +
+		"fallback_platform (config SearchFallbackPlatform; platform name or alias, default netease) — tried when the default platform cannot resolve a search; " +
+		"default_quality (config DefaultQuality; " + strings.Join(qualities, " | ") + "; default high when the key is absent) — used when a call omits quality, and an unavailable tier degrades to the next one; " +
+		"default_lyric_format (config DefaultLyricFormat; " + lyricFormatList() + "; default lrc when the key is absent) — used by get_lyrics when format is omitted, where spl is the word-timed format with inline <mm:ss.xxx> marks; " +
+		"include_translation (config DefaultLyricIncludeTranslation; auto | on | off; default auto) — server-level default for the translated lyric side-track, where auto keeps each format's own default; " +
+		"include_roma (config DefaultLyricIncludeRoma; auto | on | off; default auto) — the same for the romanized side-track; " +
+		"cache_dir (config CacheDir; directory path, default ./cache) — where the cache and per-download metadata sidecars are written."
+}
+
 func settingsView(e *Engine) SettingsView {
 	store := e.settingsStore()
 	snapshot := core.RuntimeSettings{}
@@ -820,13 +846,13 @@ func (e *Engine) handleGetSettings(ctx context.Context, _ *mcp.CallToolRequest, 
 }
 
 type UpdateSettingsInput struct {
-	DefaultPlatform    *string `json:"default_platform,omitempty" jsonschema:"platform name or alias"`
-	FallbackPlatform   *string `json:"fallback_platform,omitempty" jsonschema:"platform name or alias used when the default cannot resolve a search"`
-	DefaultQuality     *string `json:"default_quality,omitempty" jsonschema:"standard | high | lossless | hires | atmos"`
-	DefaultLyricFormat *string `json:"default_lyric_format,omitempty" jsonschema:"lrc | spl | ass | …"`
-	IncludeTranslation *string `json:"include_translation,omitempty" jsonschema:"auto | on | off — server-level default for the translated lyric side-track"`
-	IncludeRoma        *string `json:"include_roma,omitempty" jsonschema:"auto | on | off — server-level default for the romanized lyric side-track"`
-	CacheDir           *string `json:"cache_dir,omitempty" jsonschema:"cache/sidecar directory"`
+	DefaultPlatform    *string `json:"default_platform,omitempty" jsonschema:"platform name or alias — the platform used when a call omits one (default: config DefaultPlatform, netease when absent)"`
+	FallbackPlatform   *string `json:"fallback_platform,omitempty" jsonschema:"platform name or alias used when the default platform cannot resolve a search (default: config SearchFallbackPlatform, netease when absent)"`
+	DefaultQuality     *string `json:"default_quality,omitempty" jsonschema:"standard | high | lossless | hires | atmos (default: config DefaultQuality, high when absent)"`
+	DefaultLyricFormat *string `json:"default_lyric_format,omitempty" jsonschema:"lyric format used by get_lyrics when format is omitted (default: config DefaultLyricFormat, lrc when absent); the tool description lists every accepted format"`
+	IncludeTranslation *string `json:"include_translation,omitempty" jsonschema:"auto | on | off — server-level default for the translated lyric side-track (default: config DefaultLyricIncludeTranslation, auto when absent)"`
+	IncludeRoma        *string `json:"include_roma,omitempty" jsonschema:"auto | on | off — server-level default for the romanized lyric side-track (default: config DefaultLyricIncludeRoma, auto when absent)"`
+	CacheDir           *string `json:"cache_dir,omitempty" jsonschema:"cache and per-download metadata directory (default: config CacheDir, ./cache when absent)"`
 	Persist            *bool   `json:"persist,omitempty" jsonschema:"write the values back to config.ini so they survive a restart (default true)"`
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	lyricpkg "github.com/liuran001/MusicBot-Go/bot/lyric"
 	"github.com/liuran001/MusicBot-Go/bot/platform"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -270,5 +271,56 @@ func TestGetSettingsNoLongerExposesDownloadDir(t *testing.T) {
 	text := firstText(t, call)
 	if strings.Contains(text, "download_dir") {
 		t.Fatalf("get_settings still exposes download_dir: %s", text)
+	}
+}
+
+// TestSettingsToolsDocumentEverySetting guards the point of listing every
+// persistent key in the tool descriptions: a model that never reads config.ini
+// must still learn that default_lyric_format (and the rest) exist, what values
+// they take, and that changing them is persistent. RuntimeSettings owns the
+// list; this test fails when a description forgets one of them.
+func TestSettingsToolsDocumentEverySetting(t *testing.T) {
+	engine := newTestEngine(t, &stubPlatform{name: "stub"})
+	session := connectTestClient(t, engine)
+
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	descriptions := make(map[string]string, len(result.Tools))
+	for _, tool := range result.Tools {
+		descriptions[tool.Name] = tool.Description
+	}
+
+	keys := []string{
+		"default_platform",
+		"fallback_platform",
+		"default_quality",
+		"default_lyric_format",
+		"include_translation",
+		"include_roma",
+		"cache_dir",
+	}
+	for _, name := range []string{"get_settings", "update_settings"} {
+		desc := descriptions[name]
+		if desc == "" {
+			t.Fatalf("%s has no description", name)
+		}
+		for _, key := range keys {
+			if !strings.Contains(desc, key) {
+				t.Errorf("%s description does not document %q", name, key)
+			}
+		}
+		for _, format := range lyricpkg.SupportedFormats {
+			if !strings.Contains(desc, format) {
+				t.Errorf("%s description does not list lyric format %q", name, format)
+			}
+		}
+	}
+	if !strings.Contains(descriptions["update_settings"], "persist") {
+		t.Error("update_settings description does not document persist")
+	}
+	if !strings.Contains(descriptions["update_settings"], "config.ini") {
+		t.Error("update_settings description does not say where values persist")
 	}
 }
