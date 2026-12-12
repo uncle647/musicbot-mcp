@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,14 +17,33 @@ import (
 // stubPlatform is a minimal platform used to exercise routing without touching
 // the network.
 type stubPlatform struct {
-	name        string
-	tracks      []platform.Track
-	lyrics      *platform.Lyrics
-	info        *platform.DownloadInfo
-	searchErr   error
-	trackErr    error
+	name      string
+	tracks    []platform.Track
+	lyrics    *platform.Lyrics
+	info      *platform.DownloadInfo
+	searchErr error
+	trackErr  error
+
+	// mu guards the two call logs. A batch job calls these methods from several
+	// worker goroutines at once, and an unsynchronised append there is a real
+	// data race — `go test -race` fails the build, not just the assertions.
+	mu          sync.Mutex
 	searches    []string
 	downloadQty []platform.Quality
+}
+
+// searchCalls and downloadQualities copy the recorded calls under the lock, so
+// a test can inspect them without racing a job that may still be running.
+func (s *stubPlatform) searchCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.searches...)
+}
+
+func (s *stubPlatform) downloadQualities() []platform.Quality {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]platform.Quality(nil), s.downloadQty...)
 }
 
 func (s *stubPlatform) Name() string              { return s.name }
@@ -37,7 +57,9 @@ func (s *stubPlatform) Capabilities() platform.Capabilities {
 }
 
 func (s *stubPlatform) GetDownloadInfo(_ context.Context, trackID string, quality platform.Quality) (*platform.DownloadInfo, error) {
+	s.mu.Lock()
 	s.downloadQty = append(s.downloadQty, quality)
+	s.mu.Unlock()
 	if s.info == nil {
 		return nil, platform.ErrUnsupported
 	}
@@ -45,7 +67,9 @@ func (s *stubPlatform) GetDownloadInfo(_ context.Context, trackID string, qualit
 }
 
 func (s *stubPlatform) Search(_ context.Context, query string, limit int) ([]platform.Track, error) {
+	s.mu.Lock()
 	s.searches = append(s.searches, query)
+	s.mu.Unlock()
 	if s.searchErr != nil {
 		return nil, s.searchErr
 	}
@@ -199,8 +223,8 @@ func TestResolveFallsBackToSearch(t *testing.T) {
 	if resolved.ResolvedBy != "search" {
 		t.Fatalf("resolved_by=%q, want search", resolved.ResolvedBy)
 	}
-	if len(stub.searches) != 1 || stub.searches[0] != "周杰伦 晴天" {
-		t.Fatalf("search calls = %v", stub.searches)
+	if calls := stub.searchCalls(); len(calls) != 1 || calls[0] != "周杰伦 晴天" {
+		t.Fatalf("search calls = %v", calls)
 	}
 }
 
@@ -368,8 +392,8 @@ func TestDownloadRequiresAbsoluteOutputDir(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("err = %v, want %q", err, tc.wantErr)
 			}
-			if len(stub.downloadQty) != 0 {
-				t.Fatalf("download must not start without a valid output_dir, tried %v", stub.downloadQty)
+			if tried := stub.downloadQualities(); len(tried) != 0 {
+				t.Fatalf("download must not start without a valid output_dir, tried %v", tried)
 			}
 		})
 	}
@@ -387,12 +411,13 @@ func TestDownloadWalksQualityLadder(t *testing.T) {
 	})
 
 	want := []platform.Quality{platform.QualityLossless, platform.QualityHigh, platform.QualityStandard}
-	if len(stub.downloadQty) != len(want) {
-		t.Fatalf("tried %v, want %v", stub.downloadQty, want)
+	tried := stub.downloadQualities()
+	if len(tried) != len(want) {
+		t.Fatalf("tried %v, want %v", tried, want)
 	}
 	for i := range want {
-		if stub.downloadQty[i] != want[i] {
-			t.Fatalf("tried %v, want %v", stub.downloadQty, want)
+		if tried[i] != want[i] {
+			t.Fatalf("tried %v, want %v", tried, want)
 		}
 	}
 }
