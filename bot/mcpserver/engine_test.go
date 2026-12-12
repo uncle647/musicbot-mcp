@@ -10,6 +10,7 @@ import (
 
 	"github.com/liuran001/MusicBot-Go/bot/core"
 	"github.com/liuran001/MusicBot-Go/bot/platform"
+	"github.com/liuran001/MusicBot-Go/bot/platform/registry"
 )
 
 // stubPlatform is a minimal platform used to exercise routing without touching
@@ -109,7 +110,10 @@ func (m stubMatcher) MatchText(text string) (string, bool) {
 
 func newTestEngine(t *testing.T, platforms ...platform.Platform) *Engine {
 	t.Helper()
-	manager := platform.NewManager()
+	// An isolated registry keeps one test's "stub" from deciding how another
+	// test's URL is matched: platform.NewManager would share registry.Default,
+	// where only the first platform registered under a name wins URL matching.
+	manager := platform.NewManagerWithRegistry(registry.New())
 	for _, plat := range platforms {
 		manager.Register(plat)
 	}

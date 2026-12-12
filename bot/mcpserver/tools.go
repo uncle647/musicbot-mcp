@@ -163,21 +163,47 @@ func (e *Engine) handleSearchMusic(ctx context.Context, _ *mcp.CallToolRequest, 
 // ---------------------------------------------------------------------------
 
 type GetTrackInput struct {
-	Input    string `json:"input" jsonschema:"track URL, share link or platform track ID; required"`
+	Input    string `json:"input" jsonschema:"required; one or more track URLs, share links, bare IDs or search phrases, separated by newlines, semicolons or commas (full-width ；， work too, max 50 per call); blanks and duplicates are dropped"`
 	Platform string `json:"platform,omitempty" jsonschema:"platform name or alias to restrict matching"`
 }
 
+// GetTrackResult is one item of a multi-input get_track call. A failed item is
+// reported in place instead of failing the whole call.
+type GetTrackResult struct {
+	Input      string     `json:"input"`
+	Status     string     `json:"status"`
+	Track      *TrackView `json:"track,omitempty"`
+	ResolvedBy string     `json:"resolved_by,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
 type GetTrackOutput struct {
-	Track      TrackView `json:"track"`
-	ResolvedBy string    `json:"resolved_by"`
+	Count   int              `json:"count"`
+	Results []GetTrackResult `json:"results"`
 }
 
 func (e *Engine) handleGetTrack(ctx context.Context, _ *mcp.CallToolRequest, in GetTrackInput) (*mcp.CallToolResult, any, error) {
-	resolved, err := e.Resolve(ctx, in.Input, in.Platform)
+	items, err := splitBatchInput(in.Input, trackBatchLimit)
 	if err != nil {
 		return nil, nil, err
 	}
-	return jsonResult(GetTrackOutput{Track: viewOf(resolved.Track), ResolvedBy: resolved.ResolvedBy})
+
+	results := make([]GetTrackResult, 0, len(items))
+	for _, item := range items {
+		resolved, err := e.Resolve(ctx, item, in.Platform)
+		if err != nil {
+			results = append(results, GetTrackResult{Input: item, Status: batchItemFailed, Error: err.Error()})
+			continue
+		}
+		track := viewOf(resolved.Track)
+		results = append(results, GetTrackResult{
+			Input:      item,
+			Status:     batchItemOK,
+			Track:      &track,
+			ResolvedBy: resolved.ResolvedBy,
+		})
+	}
+	return jsonResult(GetTrackOutput{Count: len(results), Results: results})
 }
 
 // ---------------------------------------------------------------------------
@@ -185,20 +211,20 @@ func (e *Engine) handleGetTrack(ctx context.Context, _ *mcp.CallToolRequest, in 
 // ---------------------------------------------------------------------------
 
 type GetDownloadInfoInput struct {
-	Input    string `json:"input" jsonschema:"track URL, share link or platform track ID; required"`
+	Input    string `json:"input" jsonschema:"required; one or more track URLs, share links, bare IDs or search phrases, separated by newlines, semicolons or commas (full-width ；， work too, max 32 per call)"`
 	Platform string `json:"platform,omitempty" jsonschema:"platform name or alias to restrict matching"`
-	Quality  string `json:"quality,omitempty" jsonschema:"standard | high | lossless | hires | atmos; empty uses the server default"`
+	Quality  string `json:"quality,omitempty" jsonschema:"standard | high | lossless | hires | atmos; empty uses the server default; an unavailable tier degrades to the next lower one, so read the quality field of each result for the tier actually used"`
 }
 
 type DownloadInfoOutput struct {
-	Platform       string            `json:"platform"`
-	TrackID        string            `json:"track_id"`
-	Title          string            `json:"title"`
-	Quality        string            `json:"quality"`
-	Format         string            `json:"format"`
+	Platform       string            `json:"platform,omitempty"`
+	TrackID        string            `json:"track_id,omitempty"`
+	Title          string            `json:"title,omitempty"`
+	Quality        string            `json:"quality,omitempty"`
+	Format         string            `json:"format,omitempty"`
 	BitrateKbps    int               `json:"bitrate_kbps,omitempty"`
 	SizeBytes      int64             `json:"size_bytes,omitempty"`
-	URL            string            `json:"url"`
+	URL            string            `json:"url,omitempty"`
 	CandidateURLs  []string          `json:"candidate_urls,omitempty"`
 	Headers        map[string]string `json:"headers,omitempty"`
 	ExpiresAt      string            `json:"expires_at,omitempty"`
@@ -206,18 +232,50 @@ type DownloadInfoOutput struct {
 	SizeIsAdvisory bool              `json:"size_is_advisory,omitempty"`
 }
 
+// GetDownloadInfoResult is one item of a multi-input get_download_info call;
+// the resolved URL fields are inlined beside the input and status.
+type GetDownloadInfoResult struct {
+	Input  string `json:"input"`
+	Status string `json:"status"`
+	DownloadInfoOutput
+	Error string `json:"error,omitempty"`
+}
+
+type GetDownloadInfoOutput struct {
+	Count   int                     `json:"count"`
+	Results []GetDownloadInfoResult `json:"results"`
+}
+
 func (e *Engine) handleGetDownloadInfo(ctx context.Context, _ *mcp.CallToolRequest, in GetDownloadInfoInput) (*mcp.CallToolResult, any, error) {
-	resolved, err := e.Resolve(ctx, in.Input, in.Platform)
+	items, err := splitBatchInput(in.Input, downloadInfoBatchLimit)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !resolved.Platform.SupportsDownload() {
-		return nil, nil, fmt.Errorf("platform %s cannot resolve download URLs", resolved.PlatformName)
-	}
-
 	quality, err := ParseQualityInput(in.Quality, e.settings().DefaultQuality)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid quality %q: %w", in.Quality, err)
+	}
+
+	results := make([]GetDownloadInfoResult, 0, len(items))
+	for _, item := range items {
+		info, err := e.downloadInfoFor(ctx, item, in.Platform, quality)
+		if err != nil {
+			results = append(results, GetDownloadInfoResult{Input: item, Status: batchItemFailed, Error: err.Error()})
+			continue
+		}
+		results = append(results, GetDownloadInfoResult{Input: item, Status: batchItemOK, DownloadInfoOutput: *info})
+	}
+	return jsonResult(GetDownloadInfoOutput{Count: len(results), Results: results})
+}
+
+// downloadInfoFor resolves one input and walks the quality ladder.
+func (e *Engine) downloadInfoFor(ctx context.Context, input, platformHint string, quality platform.Quality) (*DownloadInfoOutput, error) {
+	resolved, err := e.Resolve(ctx, input, platformHint)
+	if err != nil {
+		return nil, err
+	}
+	if !resolved.Platform.SupportsDownload() {
+		return nil, fmt.Errorf("platform %s cannot resolve download URLs", resolved.PlatformName)
 	}
 
 	var lastErr error
@@ -248,9 +306,9 @@ func (e *Engine) handleGetDownloadInfo(ctx context.Context, _ *mcp.CallToolReque
 		if info.ExpiresAt != nil {
 			out.ExpiresAt = info.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")
 		}
-		return jsonResult(out)
+		return &out, nil
 	}
-	return nil, nil, fmt.Errorf("no download URL available: %v", lastErr)
+	return nil, fmt.Errorf("no download URL available: %v", lastErr)
 }
 
 // ---------------------------------------------------------------------------
@@ -258,10 +316,10 @@ func (e *Engine) handleGetDownloadInfo(ctx context.Context, _ *mcp.CallToolReque
 // ---------------------------------------------------------------------------
 
 type DownloadMusicInput struct {
-	Input     string `json:"input" jsonschema:"track URL, share link or platform track ID; required"`
+	Input     string `json:"input" jsonschema:"track URL, share link, platform track ID or search phrase; required"`
 	Platform  string `json:"platform,omitempty" jsonschema:"platform name or alias to restrict matching"`
-	Quality   string `json:"quality,omitempty" jsonschema:"standard | high | lossless | hires | atmos; empty uses the server default and falls back automatically"`
-	OutputDir string `json:"output_dir" jsonschema:"required; absolute directory to write into, no server-side default"`
+	Quality   string `json:"quality,omitempty" jsonschema:"standard | high | lossless | hires | atmos; empty uses the server default and falls back automatically to the next lower tier"`
+	OutputDir string `json:"output_dir" jsonschema:"required; absolute directory to write into, no server-side default; the file lands in <output_dir>/<platform>/<quality>/"`
 	Overwrite bool   `json:"overwrite,omitempty" jsonschema:"re-download even when a file of the same name already exists"`
 	EmbedTags *bool  `json:"embed_tags,omitempty" jsonschema:"write ID3/Vorbis tags and cover art (default true)"`
 }
@@ -295,29 +353,65 @@ func (e *Engine) handleDownloadMusic(ctx context.Context, _ *mcp.CallToolRequest
 // ---------------------------------------------------------------------------
 
 type GetLyricsInput struct {
-	Input    string `json:"input" jsonschema:"track URL, share link or platform track ID; required"`
-	Platform string `json:"platform,omitempty" jsonschema:"platform name or alias to restrict matching"`
+	Input     string `json:"input" jsonschema:"required; one or more track URLs, share links, bare IDs or search phrases, separated by newlines, semicolons or commas (full-width ；， work too, max 32 per call)"`
+	OutputDir string `json:"output_dir" jsonschema:"required; absolute directory the lyric files are written into, created when missing"`
+	Platform  string `json:"platform,omitempty" jsonschema:"platform name or alias to restrict matching"`
 	// Keep this list in sync with lyric.SupportedFormats: TestLyricsFormatDocCoversAllSupportedFormats
 	// fails when a format is added to the lyric package but not documented here.
 	Format             string `json:"format,omitempty" jsonschema:"lrc | yrc | qrc | lys | krc | elrc | spl | ass | lqe | ttml | amjson | srt | txt | trans | roma | raw; empty uses the server default"`
 	IncludeTranslation *bool  `json:"include_translation,omitempty" jsonschema:"merge the translated side-track; omit to use the format's own default (on for spl/ass/ttml/amjson/lqe, off otherwise)"`
 	IncludeRoma        bool   `json:"include_roma,omitempty" jsonschema:"merge the romanization side-track into the output"`
 	RomaFirst          bool   `json:"roma_first,omitempty" jsonschema:"emit roma before translation when both are present"`
+	Filename           string `json:"filename,omitempty" jsonschema:"file name template; default \"{artist} - {title}\". Placeholders: {artist} {title} {album} {track} {disc} {year} {platform} {id} {index}"`
+	Overwrite          bool   `json:"overwrite,omitempty" jsonschema:"re-fetch and rewrite a file that already exists (default false: an existing file is skipped)"`
 }
 
+type GetLyricsOutput struct {
+	OutputDir string             `json:"output_dir"`
+	Count     int                `json:"count"`
+	Saved     int                `json:"saved"`
+	Skipped   int                `json:"skipped"`
+	Failed    int                `json:"failed"`
+	Results   []LyricsFileResult `json:"results"`
+}
+
+// handleGetLyrics writes lyric documents to disk. The rendered text is never
+// part of the response: a caller with a library runs a script over the files
+// instead of pushing every document back through its context.
 func (e *Engine) handleGetLyrics(ctx context.Context, _ *mcp.CallToolRequest, in GetLyricsInput) (*mcp.CallToolResult, any, error) {
-	result, err := e.Lyrics(ctx, LyricsOptions{
-		Input:              in.Input,
-		Platform:           in.Platform,
-		Format:             in.Format,
-		IncludeTranslation: in.IncludeTranslation,
-		IncludeRoma:        in.IncludeRoma,
-		RomaFirst:          in.RomaFirst,
-	})
+	items, err := splitBatchInput(in.Input, lyricsBatchLimit)
 	if err != nil {
 		return nil, nil, err
 	}
-	return jsonResult(result)
+	outputDir, err := resolveLyricOutputDir(in.OutputDir)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	opts := lyricsSaveOptions{
+		Platform:           strings.TrimSpace(in.Platform),
+		Format:             strings.TrimSpace(in.Format),
+		FilenameTemplate:   strings.TrimSpace(in.Filename),
+		Overwrite:          in.Overwrite,
+		IncludeTranslation: in.IncludeTranslation,
+		IncludeRoma:        in.IncludeRoma,
+		RomaFirst:          in.RomaFirst,
+	}
+	reserver := newFileReserver()
+	out := GetLyricsOutput{OutputDir: outputDir, Count: len(items), Results: make([]LyricsFileResult, 0, len(items))}
+	for index, item := range items {
+		result := e.saveLyricsInput(ctx, item, outputDir, index, opts, reserver)
+		switch result.Status {
+		case lyricStatusSaved:
+			out.Saved++
+		case batchItemSkipped:
+			out.Skipped++
+		default:
+			out.Failed++
+		}
+		out.Results = append(out.Results, result)
+	}
+	return jsonResult(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -814,7 +908,7 @@ func settingsCatalog() string {
 		"default_lyric_format (config DefaultLyricFormat; " + lyricFormatList() + "; default lrc when the key is absent) — used by get_lyrics when format is omitted, where spl is the word-timed format with inline <mm:ss.xxx> marks; " +
 		"include_translation (config DefaultLyricIncludeTranslation; auto | on | off; default auto) — server-level default for the translated lyric side-track, where auto keeps each format's own default; " +
 		"include_roma (config DefaultLyricIncludeRoma; auto | on | off; default auto) — the same for the romanized side-track; " +
-		"cache_dir (config CacheDir; directory path, default ./cache) — where the cache and per-download metadata sidecars are written."
+		"cache_dir (config CacheDir; directory path, default ./cache) — where the cache, the per-download metadata sidecars and the batch job records (<cache_dir>/jobs/<job_id>/) are written."
 }
 
 func settingsView(e *Engine) SettingsView {

@@ -28,6 +28,12 @@ type Engine struct {
 	gatesMu sync.Mutex
 	gates   map[string]chan struct{}
 
+	// batches holds the live batch jobs this process started. batch_status can
+	// still read a finished job off disk, so the map is a convenience rather
+	// than the record of truth.
+	batchOnce sync.Once
+	batches   *batchRegistry
+
 	httpOnce   sync.Once
 	httpClient *http.Client
 }

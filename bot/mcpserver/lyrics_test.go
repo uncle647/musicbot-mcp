@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -84,7 +85,7 @@ func TestIncludeTranslationFallsBackToFormatDefault(t *testing.T) {
 	}
 }
 
-func TestGetLyricsToolRendersSPL(t *testing.T) {
+func TestGetLyricsToolWritesSPLFile(t *testing.T) {
 	stub := &stubPlatform{
 		name:   "stub",
 		tracks: []platform.Track{sampleTrack("1", "Song")},
@@ -95,10 +96,11 @@ func TestGetLyricsToolRendersSPL(t *testing.T) {
 	}
 	engine := newTestEngine(t, stub)
 	session := connectTestClient(t, engine)
+	out := t.TempDir()
 
 	call, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "get_lyrics",
-		Arguments: map[string]any{"input": "1", "platform": "stub", "format": "spl"},
+		Arguments: map[string]any{"input": "1", "platform": "stub", "format": "spl", "output_dir": out},
 	})
 	if err != nil {
 		t.Fatalf("call tool: %v", err)
@@ -107,15 +109,32 @@ func TestGetLyricsToolRendersSPL(t *testing.T) {
 		t.Fatalf("tool returned an error: %v", call.Content)
 	}
 
-	var out LyricsResult
-	if err := json.Unmarshal([]byte(firstText(t, call)), &out); err != nil {
+	text := firstText(t, call)
+	var result GetLyricsOutput
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
 		t.Fatalf("decode result: %v", err)
 	}
-	if out.Format != "spl" || out.Extension != "spl" {
-		t.Fatalf("format/extension = %q/%q, want spl/spl", out.Format, out.Extension)
+	if result.Count != 1 || result.Saved != 1 || len(result.Results) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
 	}
-	if !strings.Contains(out.Content, "你好") {
-		t.Fatalf("spl output should carry the translation by default:\n%s", out.Content)
+	item := result.Results[0]
+	if item.Format != "spl" || item.Extension != "spl" {
+		t.Fatalf("format/extension = %q/%q, want spl/spl", item.Format, item.Extension)
+	}
+	if item.Path == "" {
+		t.Fatal("no file path was reported")
+	}
+	data, err := os.ReadFile(item.Path)
+	if err != nil {
+		t.Fatalf("read lyric file %q: %v", item.Path, err)
+	}
+	if !strings.Contains(string(data), "你好") {
+		t.Fatalf("spl output should carry the translation by default:\n%s", data)
+	}
+	// The document is the file's payload, not the tool's: a batch caller must be
+	// able to read files instead of transcribing results.
+	if strings.Contains(text, "你好") || strings.Contains(text, `"content"`) {
+		t.Fatalf("get_lyrics returned the lyric text in its result:\n%s", text)
 	}
 }
 

@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -59,6 +60,9 @@ func TestServerRegistersAllTools(t *testing.T) {
 		"get_playlist":      false,
 		"list_episodes":     false,
 		"recognize_audio":   false,
+		"batch_lyrics":      false,
+		"batch_download":    false,
+		"batch_status":      false,
 	}
 	for _, tool := range result.Tools {
 		if _, ok := want[tool.Name]; ok {
@@ -138,24 +142,34 @@ func TestSearchMusicToolReturnsTracks(t *testing.T) {
 	}
 }
 
-func TestGetLyricsToolRequiresPlatformSupport(t *testing.T) {
+func TestGetLyricsReportsUnsupportedPlatformPerItem(t *testing.T) {
 	stub := &stubPlatform{name: "stub", tracks: []platform.Track{sampleTrack("1", "Song")}}
 	engine := newTestEngine(t, stub)
 	session := connectTestClient(t, engine)
 
 	call, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "get_lyrics",
-		Arguments: map[string]any{"input": "1", "platform": "stub"},
+		Arguments: map[string]any{"input": "1", "platform": "stub", "output_dir": t.TempDir()},
 	})
 	if err != nil {
 		t.Fatalf("call tool: %v", err)
 	}
-	if !call.IsError {
-		t.Fatal("expected an error result when the platform has no lyrics")
+	if call.IsError {
+		t.Fatalf("a per-item failure must not fail the whole call: %v", call.Content)
+	}
+	var out GetLyricsOutput
+	if err := json.Unmarshal([]byte(firstText(t, call)), &out); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if out.Failed != 1 || len(out.Results) != 1 || out.Results[0].Status != batchItemFailed {
+		t.Fatalf("unexpected result: %+v", out)
+	}
+	if out.Results[0].Error == "" {
+		t.Fatalf("failure has no reason: %+v", out.Results[0])
 	}
 }
 
-func TestGetLyricsToolRendersLRC(t *testing.T) {
+func TestGetLyricsToolRendersLRCToFile(t *testing.T) {
 	stub := &stubPlatform{
 		name:   "stub",
 		tracks: []platform.Track{sampleTrack("1", "Song")},
@@ -163,10 +177,11 @@ func TestGetLyricsToolRendersLRC(t *testing.T) {
 	}
 	engine := newTestEngine(t, stub)
 	session := connectTestClient(t, engine)
+	out := t.TempDir()
 
 	call, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "get_lyrics",
-		Arguments: map[string]any{"input": "1", "platform": "stub", "format": "lrc"},
+		Arguments: map[string]any{"input": "1", "platform": "stub", "format": "lrc", "output_dir": out},
 	})
 	if err != nil {
 		t.Fatalf("call tool: %v", err)
@@ -175,12 +190,23 @@ func TestGetLyricsToolRendersLRC(t *testing.T) {
 		t.Fatalf("tool returned an error: %v", call.Content)
 	}
 
-	var out LyricsResult
-	if err := json.Unmarshal([]byte(firstText(t, call)), &out); err != nil {
+	var result GetLyricsOutput
+	if err := json.Unmarshal([]byte(firstText(t, call)), &result); err != nil {
 		t.Fatalf("decode result: %v", err)
 	}
-	if out.Format != "lrc" || out.LineCount != 2 || !strings.Contains(out.Content, "hello") {
-		t.Fatalf("unexpected lyrics result: %+v", out)
+	if result.Count != 1 || result.Saved != 1 || len(result.Results) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	item := result.Results[0]
+	if item.Format != "lrc" || item.LineCount != 2 {
+		t.Fatalf("unexpected lyrics result: %+v", item)
+	}
+	data, err := os.ReadFile(item.Path)
+	if err != nil {
+		t.Fatalf("read lyric file %q: %v", item.Path, err)
+	}
+	if !strings.Contains(string(data), "hello") {
+		t.Fatalf("lyric file does not contain the rendered text:\n%s", data)
 	}
 }
 

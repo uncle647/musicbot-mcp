@@ -33,16 +33,19 @@
 | `list_platforms` | 列出已启用的平台及其能力（下载/搜索/歌词/识曲、Hi-Res、Atmos）与默认平台 |
 | `platform_status` | 各平台登录/凭证健康度、账号身份、过期时间、自动续期状态 |
 | `search_music` | 关键词搜索，返回曲目列表（标题、艺人、专辑、时长、封面） |
-| `get_track` | 把链接/短链/裸 ID 解析成完整曲目元数据，不下载 |
+| `get_track` | 把一个或多个链接/短链/裸 ID 解析成完整曲目元数据，不下载（多输入上限 50） |
 | `get_artist` | 解析艺人页，返回名称、头像、主页链接与作品数 |
-| `get_download_info` | 返回直链、格式、码率、体积、需要的请求头——不落盘，适合自己流式取用 |
+| `get_download_info` | 返回一条或多条直链、格式、码率、体积、需要的请求头——不落盘，适合自己流式取用（多输入上限 32） |
 | `download_music` | 解析 → 下载最优可用音质 → 校验完整性 → 写标签与封面（能取到歌词的平台一并内嵌歌词），返回绝对路径；输出目录由**必填**的 `output_dir` 指定 |
-| `get_lyrics` | 取歌词并按 15 种格式渲染（`lrc`/`spl`/`ass`/`yrc`/`qrc`/`krc`/`lys`/`elrc`/`lqe`/`ttml`/`amjson`/`srt`/`txt`/`trans`/`roma`，外加 `raw`） |
+| `get_lyrics` | 取一个或多个曲目的歌词，按 15 种格式渲染后**写成文件**（`output_dir` 必填），只回路径与元数据；多输入上限 32。格式：`lrc`/`spl`/`ass`/`yrc`/`qrc`/`krc`/`lys`/`elrc`/`lqe`/`ttml`/`amjson`/`srt`/`txt`/`trans`/`roma`，外加 `raw` |
 | `get_playlist` | 解析专辑/歌单链接，列出其中曲目（支持条数上限） |
 | `list_episodes` | 列出多 P 资源的可选分集（B 站 P1/P2…），拿到 `track_id` 后可直接下载指定分集 |
 | `get_settings` | 读当前运行时设置、配置重载次数，以及哪些项需要重启 |
 | `update_settings` | 改运行时设置，**下一次调用立即生效**，可选写回 `config.ini` |
 | `recognize_audio` | 读取本机音频文件做听歌识曲（netease 提供纯 Go 的 wazero + wasm 指纹实现） |
+| `batch_lyrics` | 一个歌单（`source`）或一串曲目（`inputs`）→ 逐条取词、按模板落成 `<output_dir>/<filename>.<ext>`，逐条写 manifest |
+| `batch_download` | 同上，但逐首解析、下载、校验、打标签；服务端限并发，长任务返回 `job_id` |
+| `batch_status` | 按 `job_id` 查进度、最近条目、失败项与 manifest，可等待、可取消 |
 
 输入解析顺序：**先跟随短链**（`v.douyin.com`、`b23.tv`、`bili2233.cn` 等按平台自己声明的 `ShortLinkHosts`），再按平台 URL 规则匹配，然后当作裸 ID，最后才降级为搜索；不指定平台时先让所有平台认领 URL，再尝试平台自有文本匹配（分享口令），最后按默认平台→回退平台搜索。`resolved_by` 字段会告诉你这次到底是 `url`、`text`、`id` 还是 `search`，避免把搜索猜测当成精确命中。
 
@@ -80,6 +83,42 @@
 `has_translation` / `has_roma` 回答的是「**能不能真的渲染出一份侧轨文档**」，而不是「平台原始字段是否非空」——有些平台会把「暂无翻译」这类没有时间轴的文本塞进翻译轨，`trans` 会渲染为空，此时字段就是 `false`。
 
 有些平台（酷我、酷狗的部分曲目）只返回**没有时间轴的纯文本歌词**，这时 `spl`/`ass`/`srt`/`yrc` 这些依赖时间轴的格式会渲染为空并报错，错误信息会明确提示改用 `txt` / `raw` / `lrc`。
+
+## 批量输入与歌词落盘
+
+`get_track` / `get_download_info` / `get_lyrics` 的 `input` 都接受**多个曲目**：用换行、分号或逗号分隔（全角的 `；` `，` 也行），单次上限分别是 **50 / 32 / 32**。任何一条解析失败都只记在它自己的结果里（`status: failed` + `error`），不会让整次调用失败。
+
+```json
+{
+  "input": "https://music.163.com/song?id=123\nhttps://music.163.com/song?id=456",
+  "format": "spl",
+  "output_dir": "D:\\Music\\lyrics"
+}
+```
+
+**歌词和音频一样落盘。** `get_lyrics` 不再把歌词正文放进工具返回：它把每首歌写成 `<output_dir>/<filename>.<ext>`，返回每条的状态（`saved` / `skipped` / `failed`）、绝对路径、格式、行数与体积，调用方的脚本直接读文件——模型不用再把返回结果转写一遍。
+
+- `output_dir` 必填且必须是绝对路径；服务端先探测可写（低完整性进程写不进用户目录时会提前报错）。
+- `filename` 默认 `{artist} - {title}`，支持 `{artist}` `{title}` `{album}` `{track}` `{disc}` `{year}` `{platform}` `{id}` `{index}`。
+- 文件已存在时默认跳过（`status: skipped`，不再发请求）；`overwrite: true` 强制重新取词并重写。
+- 同一批里两首歌撞名（同 `Artist - Title`）时，后到的那首带 `[platform:id]` 后缀，不会互相覆盖。
+- 写入是原子操作（先写临时文件再改名），读文件的脚本不会看到半截歌词。
+
+> ⚠️ 破坏性变更：旧版 `get_lyrics` 返回 `{format, content, ...}`，现在只返回文件路径与元数据，且 `output_dir` 必填。需要正文的旧调用方请改为读文件。`get_track` / `get_download_info` 的返回也从单个对象变成 `{count, results: [...]}`（每条带 `input` 与 `status`），单条输入时同样如此。
+
+### 超过上限：走后台批量任务
+
+单次调用有上限是为了不撑爆客户端超时；整张歌单或整库请用 `batch_lyrics` / `batch_download`，它们在服务端后台执行：
+
+| 工具 | 作用 |
+|:---|:---|
+| `batch_lyrics` | 歌单/专辑 URL（`source`）或曲目列表（`inputs`）→ 逐条取词、按模板落盘，逐条写 manifest |
+| `batch_download` | 同上，但逐首解析、下载、时长校验、打标签；服务端限并发 |
+| `batch_status` | 按 `job_id` 看进度、最近条目、失败项与 manifest；可等待、可取消 |
+
+`wait_seconds`（默认 20，上限 300）内跑完就直接返回终态；跑不完返回 `job_id`（`state=running`），之后用 `batch_status` 轮询。工作协程用服务端自己的 context，**客户端超时不会把任务带走**。每完成一条就往 `<CacheDir>/jobs/<job_id>/items.jsonl` 追加一行 JSON；`skip_existing`（默认 true）让重跑只补缺口；`concurrency` 默认 2（1–8）。
+
+任务记录本身也能用：`request.json` 是当次入参，`items.jsonl` 是逐条结果（含失败原因与 `resolved_by`，能看出是 URL 命中还是搜索猜的）。
 
 ## 安装
 
@@ -236,11 +275,17 @@ Claude Desktop / Cursor / 任何读取 `mcpServers` 的客户端：
 ## 文件布局
 ```
 <output_dir>/<platform>/<quality>/<Artist> - <Title>.<ext>   # 下载产物（output_dir 每次必填）
+<output_dir>/<Artist> - <Title>.<ext>                         # 歌词文件（get_lyrics / batch_lyrics）
 <CacheDir>/.meta/<platform>/<sha1>.json                       # 缓存 sidecar
+<CacheDir>/jobs/<job_id>/status.json                          # 批量任务状态（计数、时间、入参）
+<CacheDir>/jobs/<job_id>/request.json                         # 当次批量调用入参
+<CacheDir>/jobs/<job_id>/items.jsonl                          # 逐条结果（JSONL manifest）
 <CacheDir>/...                                                # 临时文件
 ```
 
 sidecar 记录「这个文件是哪个 track、哪档音质下的」。有了它，重复调用 `download_music` 会直接命中缓存（`cached_file: true`）而不重新下载；同名不同曲（比如原版与翻唱）也不会互相覆盖——后到的那首会带上 `[trackID]` 后缀。**不要手动删 sidecar**，否则文件会被当作来源不明的旧文件，只有体积与平台声明一致时才会被复用。
+
+批量任务目录可以直接删（删掉只是查不到历史进度，已写的文件不受影响）。
 
 ## 配置要点
 
@@ -251,7 +296,7 @@ sidecar 记录「这个文件是哪个 track、哪档音质下的」。有了它
 | `DefaultLyricFormat` | 默认歌词格式，如 `lrc` |
 | `DefaultLyricIncludeTranslation` | `auto`（默认）/ `on` / `off`，服务端级翻译行开关 |
 | `DefaultLyricIncludeRoma` | `auto`（默认）/ `on` / `off`，服务端级罗马音开关 |
-| `CacheDir` | 临时目录与 sidecar 存放地（默认 `./cache`） |
+| `CacheDir` | 临时目录、sidecar 与批量任务记录存放地（默认 `./cache`） |
 | `DownloadProxy` | 下载/封面走的 HTTP 代理 |
 | `DownloadTimeout` / `DownloadMaxRetries` | 下载超时与重试 |
 | `EnableMultipartDownload` / `MultipartConcurrency` | 分片下载开关与并发 |
@@ -268,7 +313,10 @@ bot/core/                   # Telegram-free 装配：配置、日志、插件注
 bot/mcpserver/engine.go     # 输入 → 平台+曲目 的路由，音质阶梯
 bot/mcpserver/download.go   # 下载、完整性校验、封面/标签、缓存复用
 bot/mcpserver/lyrics.go     # 歌词 Payload 组装与格式转换
-bot/mcpserver/tools.go      # 13 个 MCP tool 的入参/出参与处理函数
+bot/mcpserver/batch.go      # 批量任务：歌单展开、限并发执行、落盘、manifest、job 状态
+bot/mcpserver/batchinput.go # 多输入解析（换行/分号/逗号）与单次上限
+bot/mcpserver/lyricfiles.go # 歌词文件名模板、跳过/覆盖、原子写入
+bot/mcpserver/tools.go      # 16 个 MCP tool 的入参/出参与处理函数
 bot/mcpserver/server.go     # MCP server 构建、stdio / streamable HTTP 传输
 bot/mcpserver/sidecar.go    # 下载缓存 sidecar 读写
 bot/platform/               # 平台抽象层（Platform / Manager / Quality / 类型）
@@ -287,6 +335,8 @@ plugins/*/                  # 各平台适配器，plugins/all 决定编译进�
 
 - 删除 `bot/telegram/`（112 个文件）、`bot/app/`、`bot/admincmd/`，以及 `github.com/mymmrac/telego` 依赖。
 - 新增 `bot/core/`、`bot/mcpserver/`，重写 `main.go` 为 MCP 入口。
+- 新增批量任务层（`batch_lyrics` / `batch_download` / `batch_status`）：歌单在服务端展开，逐条落盘并追加 manifest，长任务用 `job_id` 轮询、可取消。批量工具直接复用 `downloadResolved` / `lyricsResolved`，避免歌单曲目再走一次解析。
+- `get_track` / `get_download_info` / `get_lyrics` 支持多输入（换行/分号/逗号，上限 50/32/32），单条失败只落在自己的结果里；`get_lyrics` 改为把歌词写成文件、返回路径而不是正文。
 - `bot/config`：`BOT_TOKEN` 不再必填，Telegram 队列相关键不再参与校验。
 - `bot/logger`：新增 `NewWithWriter`，让日志可以整体改道 stderr，避免污染 stdio 协议流。
 - `bot/lyric`：`FileExtension("spl")` 之前会落进 `default` 分支返回 `lrc`，现在返回 `spl`。

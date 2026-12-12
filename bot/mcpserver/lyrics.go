@@ -47,6 +47,13 @@ func (e *Engine) Lyrics(ctx context.Context, opts LyricsOptions) (*LyricsResult,
 	if err != nil {
 		return nil, err
 	}
+	return e.lyricsResolved(ctx, resolved, opts)
+}
+
+// lyricsResolved renders lyrics for a track that was already routed. Batch jobs
+// reach this directly when the track list came from a playlist, which saves one
+// GetTrack round trip per track.
+func (e *Engine) lyricsResolved(ctx context.Context, resolved *Resolved, opts LyricsOptions) (*LyricsResult, error) {
 	if !resolved.Platform.SupportsLyrics() {
 		return nil, fmt.Errorf("platform %s does not provide lyrics", resolved.PlatformName)
 	}

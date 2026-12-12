@@ -61,6 +61,12 @@ func (e *Engine) Download(ctx context.Context, opts DownloadOptions) (*DownloadR
 	if err != nil {
 		return nil, err
 	}
+	return e.downloadResolved(ctx, resolved, outputDir, opts)
+}
+
+// downloadResolved runs the ladder for a track that was already routed. Batch
+// jobs use it directly so a playlist track is not resolved a second time.
+func (e *Engine) downloadResolved(ctx context.Context, resolved *Resolved, outputDir string, opts DownloadOptions) (*DownloadResult, error) {
 	if !resolved.Platform.SupportsDownload() {
 		return nil, fmt.Errorf("platform %s cannot download tracks; use get_download_info instead", resolved.PlatformName)
 	}
