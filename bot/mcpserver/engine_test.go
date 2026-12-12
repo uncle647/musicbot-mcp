@@ -63,7 +63,12 @@ func (s *stubPlatform) GetDownloadInfo(_ context.Context, trackID string, qualit
 	if s.info == nil {
 		return nil, platform.ErrUnsupported
 	}
-	return s.info, nil
+	// Hand out a copy: DownloadService.Download writes the resolved size, format
+	// and URL back into the info it was given, and a batch runs several items at
+	// once. Sharing one struct across those workers is a data race, and no real
+	// platform adapter reuses an instance between calls either.
+	info := *s.info
+	return &info, nil
 }
 
 func (s *stubPlatform) Search(_ context.Context, query string, limit int) ([]platform.Track, error) {
